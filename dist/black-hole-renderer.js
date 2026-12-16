@@ -3,7 +3,7 @@ import {RayTable,findImages,describeRay,imageShift,imageWindow,transverseAxes,hu
 import {hullAtlas} from './hull-atlas.js?v=32';
 import {hullRootsGLSL,hullPaintGLSL,shiftGLSL,displayGLSL,createStarField} from './flight-visuals.js?v=37';
 import {ResolutionController} from './resolution.js?v=32';
-const MAX_IMAGES=96;
+const MAX_IMAGES=128;
 const vertex=`#version 300 es
 in vec2 position;out vec2 uv;void main(){uv=position;gl_Position=vec4(position,0,1);}`;
 // Each pixel finds its ray in the shared planar ray table (black-hole-optics.js)
@@ -111,21 +111,29 @@ export class BlackHoleRenderer{
   if(this.canvas.width!==width||this.canvas.height!==height){this.canvas.width=width;this.canvas.height=height}return box}
  // Locate every ship image for this observer, then describe the visible ones
  // for labels and give the shader the rays that can touch each hull.
- locate(p,fleet,table,aspect){
-  // Earliest light first, so a full list drops only the faintest late images.
-  const n=unit(p.x),axes=transverseAxes(n),found=findImages(table,p,fleet).sort((a,b)=>a.delay-b.delay),data=new Float32Array(2*MAX_IMAGES*4),images=[];let count=0;
+ locate(p,fleet,table,aspect,height=this.canvas.height){
+  const n=unit(p.x),axes=transverseAxes(n),found=findImages(table,p,fleet,{limit:12}),data=new Float32Array(2*MAX_IMAGES*4),images=[],windows=[];
   for(const image of found){
    const ray=describeRay(p,image.psi,image.e,aspect);image.screen=ray.visible?[.5+ray.sx,.5-ray.sy]:null;image.shift=imageShift(p,image,ray);
    const size=hullBound(image.ship),distance=length(plus(image.x,p.x,-1));image.distance=distance;images.push(image);
    // Skip hulls well outside the view; a nearby or strongly lensed hull can
    // still reach into it, so those are kept.
    const reach=Math.min(.5,.04+3*size/Math.max(.05,image.direct?distance:Math.max(distance,image.delay)));
-   if(count>=MAX_IMAGES||(distance>3*size&&image.e&&(!ray.visible||Math.abs(ray.sx)>.5+reach||Math.abs(ray.sy)>.5+reach)))continue;
-   const w=imageWindow(table,image,n,axes);data.set([w.rowLow,w.rowHigh,w.chi,w.spread,image.ship.slot,w.first,w.last,0],8*count++);
+   if(distance>3*size&&image.e&&(!ray.visible||Math.abs(ray.sx)>.5+reach||Math.abs(ray.sy)>.5+reach))continue;
+   const w=imageWindow(table,image,n,axes);
+   // Apparent size of the hull in pixels: its angular size in the static
+   // frame, times how far a step in ray angle lands on screen. Aberration can
+   // squeeze a whole fleet's later images into a few pixels; those are dropped.
+   const high=table.psi[w.rowHigh],low=table.psi[w.rowLow],edge=Math.abs(high-image.psi)>Math.abs(low-image.psi)?high:low,other=image.e&&ray.visible?describeRay(p,edge,image.e,aspect):null;
+   const scale=other?.visible&&Math.abs(edge-image.psi)>1e-9?Math.hypot((other.sx-ray.sx)*aspect,other.sy-ray.sy)/Math.abs(edge-image.psi):Infinity;
+   w.pixels=w.angle*scale*height;w.slot=image.ship.slot;windows.push(w);
   }
+  // Largest first, so a full list drops only the smallest images.
+  const kept=windows.filter(w=>!(w.pixels<.75)).sort((a,b)=>b.pixels-a.pixels).slice(0,MAX_IMAGES);let count=0;
+  for(const w of kept)data.set([w.rowLow,w.rowHigh,w.chi,w.spread,w.slot,w.first,w.last,0],8*count++);
   // A hull the observer is inside or beside can fill the view from any angle.
   for(const ship of fleet){if(count>=MAX_IMAGES)break;const now=plus(times(plus(times(ship.A,Math.cos(ship.phase+ship.omega*p.t)),ship.B,Math.sin(ship.phase+ship.omega*p.t)),ship.r),p.x,-1);if(length(now)<2.5*hullBound(ship))data.set([0,table.rows-1,0,Math.PI,ship.slot,0,48,0],8*count++)}
-  return {axes,images,data,count};
+  return {axes,images,data,count,sizes:kept.map(w=>w.pixels)};
  }
  draw(p,fleet,{grid=true,quality='auto',active=true}={}){const gl=this.gl;this.poll(active);if(this.fence)return false;gl.useProgram(this.program);const box=this.resize(quality),aspect=box.width/Math.max(1,box.height);gl.viewport(0,0,this.canvas.width,this.canvas.height);
   const visible=fleet.filter(s=>!s.vanished),ships=new Float32Array(3*64*4);visible.forEach(s=>{const i=s.slot;ships.set([s.r,s.phase,s.size,s.kind],i*12);ships.set([...s.A,(s.slot*.61803398875)%1],i*12+4);ships.set([...s.B,0],i*12+8)});gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.shipTexture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,3,64,gl.RGBA,gl.FLOAT,ships);

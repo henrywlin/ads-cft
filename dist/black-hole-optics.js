@@ -151,12 +151,22 @@ export function findImages(table,observer,ships,{limit=4,future=false}={}){
     const missingBefore=i>0&&segment[i-1]===segment[i]&&gIn[i-1]!==gIn[i-1],missingAfter=i+1<rows&&segment[i+1]===segment[i]&&gIn[i+1]!==gIn[i+1];
     if(missingAfter)fold(level,i,1);else if(missingBefore)fold(level,i,-1);
    }
+   // Near a caustic the ray family only grazes the ship's centre: the mismatch
+   // dips toward zero without crossing it, yet the hull is in view, magnified.
+   // Keep those closest rays as images wherever they pass within the hull.
+   for(const [key,g] of [[2*level,gIn],[2*level+1,gOut]]){const o=(band*KEYS+key)*rows;for(let i=0;i<rows;i++){
+    const v=g[i];if(v!==v)continue;
+    const a=i>0&&segment[i-1]===segment[i]?g[i-1]:NaN,z=i+1<rows&&segment[i+1]===segment[i]?g[i+1]:NaN,size=Math.abs(v);
+    if((a===a&&((a<0)!==(v<0)||Math.abs(a)<size))||(z===z&&((z<0)!==(v<0)||Math.abs(z)<=size)))continue;
+    if(ship.r*size/Math.max(Math.abs(Math.sin(table.crossPhi[o+i])),Math.sqrt(size))<1.6*hullBound(ship))found.push({ship,key,bounces:level,row:i,psi:table.psi[i],phi:table.crossPhi[o+i],delay:table.crossDelay[o+i],k:table.crossK[o+i],grazing:true});
+   }}
   }
   found.sort((a,b)=>a.delay-b.delay);
   for(const image of found.slice(0,limit)){
    const theta=base-rate*image.delay,c=Math.cos(theta),s=Math.sin(theta),direction=plus(times(ship.A,c),ship.B,s),sine=Math.sin(image.phi);
    image.x=times(direction,ship.r);image.tangent=plus(times(ship.B,c),ship.A,-s);image.emitted=observer.t-(future?-image.delay:image.delay);
-   image.e=Math.abs(sine)>1e-4?unit(plus(direction,n,-Math.cos(image.phi)).map(v=>v/sine)):null;
+   // The plane of the ray: through n and the ship, on the side the ray swept.
+   const across=plus(direction,n,-dot3(direction,n));image.e=Math.abs(sine)>1e-4&&length(across)>1e-6?times(unit(across),sine<0?-1:1):null;
    image.lensed=Math.abs(image.phi)>Math.PI;image.direct=image.bounces===0&&!image.lensed;
    images.push(image);
   }
@@ -186,7 +196,7 @@ export function imageShift(observer,image,ray){
 const relA=[0,0,0],relB=[0,0,0];
 export function imageWindow(table,image,n,axes,{margin=1.3,reach=96}={}){
  const {ship}=image,bound=margin*hullBound(ship)+.004,squash=1-1/Math.sqrt(lapse(ship.r)),now=image.emitted+image.delay,samples=table.samples;
- if(!image.e)return {rowLow:0,rowHigh:table.rows-1,chi:0,spread:Math.PI,first:0,last:Math.min(table.steps,reach)};
+ if(!image.e)return {rowLow:0,rowHigh:table.rows-1,chi:0,spread:Math.PI,first:0,last:Math.min(table.steps,reach),angle:Infinity};
  const e=image.e,part=table.segments[table.segment[Math.max(0,Math.min(table.rows-1,Math.floor(image.row)))]],low=part.start,high=part.end;
  let first=Infinity,last=-Infinity,lever=Infinity;
  // Sample k of row i relative to the ship then, radial part in proper length.
@@ -229,12 +239,18 @@ export function imageWindow(table,image,n,axes,{margin=1.3,reach=96}={}){
  };
  const below=Math.max(low,Math.min(high,Math.floor(image.row))),above=Math.min(high,below+1),clampK=(i,k)=>Math.max(0,Math.min(table.count[i]-2,k));
  let rowLow=below,rowHigh=above;const origin=walk(below,clampK(below,Math.floor(image.k)))??[Math.floor(image.k),Math.floor(image.k)];
- let span=origin;for(let i=below-1;i>=low;i--){rowLow=i;const next=sweep(i,span[0],span[1]);if(!next)break;span=next}
- span=origin;for(let i=above;i<=high;i++){rowHigh=i;const next=sweep(i,span[0],span[1]);if(!next)break;span=next}
+ // Keep going past one row that misses: a grazing image touches the hull
+ // beside, not on, its nominal ray.
+ let span=origin,misses=0;for(let i=below-1;i>=low;i--){rowLow=i;const next=sweep(i,span[0],span[1]);if(next){span=next;misses=0}else if(++misses>(image.grazing?3:1))break}
+ span=origin;misses=0;for(let i=above;i<=high;i++){rowHigh=i;const next=sweep(i,span[0],span[1]);if(next){span=next;misses=0}else if(++misses>(image.grazing?3:1))break}
  if(first>last){first=Math.max(0,Math.floor(image.k)-1);last=Math.ceil(image.k)+1}
  if(lever===Infinity)lever=Math.abs(Math.sin(image.phi))*ship.r;
+ // How far the ray's point near the ship moves per radian of ray angle: the
+ // inverse of the image's magnification along psi.
+ const here=clampK(below,Math.round(image.k)),there=clampK(above,Math.round(image.k)),pa=table.point(below,here,n,e,relA),pb=table.point(above,there,n,e,relB),swing=above>below?Math.hypot(pb[0]-pa[0],pb[1]-pa[1],pb[2]-pa[2])/Math.max(1e-12,table.psi[above]-table.psi[below]):Infinity;
  const chi=Math.atan2(dot3(e,axes[1]),dot3(e,axes[0])),ratio=bound/(2*Math.max(1e-9,lever));
- return {rowLow,rowHigh,chi,spread:ratio>=1?Math.PI:Math.min(Math.PI,2.3*Math.asin(ratio)+.01),first:Math.max(0,first),last:Math.min(table.steps,last,first+2*reach)};
+ // angle: the hull's largest apparent extent on the observer's sky, in radians.
+ return {rowLow,rowHigh,chi,spread:ratio>=1?Math.PI:Math.min(Math.PI,2.3*Math.asin(ratio)+.01),first:Math.max(0,first),last:Math.min(table.steps,last,first+2*reach),angle:2*hullBound(ship)*Math.max(1/Math.max(1e-9,swing),Math.sin(image.psi)/Math.max(1e-9,lever))};
 }
 
 // Unit direction, in the observer's own frame (R, V, F), along which a ray at
