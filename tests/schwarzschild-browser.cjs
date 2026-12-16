@@ -17,7 +17,7 @@ const engine=process.argv[2]||'chromium';
   resetForControls(){reset();setPause(false)},
  };
  `})});
- await p.goto((process.env.ADS_URL||'http://127.0.0.1:8081/')+'?level=2&v=37',{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>window.adsFlight?.getState().renderer.ready);
+ await p.goto((process.env.ADS_URL||'http://127.0.0.1:8081/')+'?level=2&v=38',{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>window.adsFlight?.getState().renderer.ready);
  assert.equal(await p.locator('#levelSelect').inputValue(),'2');assert.equal((await p.evaluate(()=>window.adsFlight.getState())).ships,24);
  await p.keyboard.press('ArrowRight');assert.equal((await p.evaluate(()=>window.adsFlight.getState())).pilot,1);
  await p.locator('#launchSound').click();await p.locator('#launchButton').click();for(let i=0;i<4;i++){assert.equal(await p.locator('#introScreen').isVisible(),true);await p.keyboard.press('Enter')}
