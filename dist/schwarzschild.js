@@ -17,6 +17,9 @@ export function staticFrame(x){const r=length(x),n=times(x,1/r),s=Math.sqrt(laps
 export function movingFrame(x,velocity){const {T,E}=staticFrame(x),b2=dot3(velocity,velocity),g=1/Math.sqrt(1-b2),w=times(velocity,g),P=E.reduce((p,e,i)=>plus(p,e,w[i]),[0,0,0,0]);return {U:plus(times(T,g),P),E:E.map((e,i)=>plus(plus(e,P,w[i]/(g+1)),T,w[i]))}}
 export function circularSpeed(r){return Math.sqrt(r*lapsePrime(r)/(2*lapse(r)))}
 export function initialPlayer(){const x=[0,0,1.8],m=movingFrame(x,[circularSpeed(1.8),0,0]);const p={x,v:0,t:0,tau:0,U:m.U,R:m.E[0],V:m.E[1],F:times(m.E[2],-1)};rotate(p,Math.asin(circularSpeed(1.8)),0,0);return p}
+// Level 2 opens like level 1: slow, facing the centre. At rest nothing holds
+// the rocket up, so this is the first instant of a radial fall.
+export function restingPlayer(radius=1.8){const x=[0,0,radius],m=movingFrame(x,[0,0,0]);return {x,v:0,t:0,tau:0,U:m.U,R:m.E[0],V:m.E[1],F:times(m.E[2],-1)}}
 // Christoffel contraction, valid across the future horizon. Angular momentum
 // conservation makes the Cartesian spatial contraction purely radial.
 export function connection(x,A,B){const r=length(x),n=times(x,1/r),a=dot3(n,A.slice(1)),b=dot3(n,B.slice(1)),q=(dot3(A.slice(1),B.slice(1))-a*b)/r,f=lapse(r),fp=lapsePrime(r);return [.5*fp*A[0]*B[0]-q,...times(n,.5*f*fp*A[0]*B[0]-.5*fp*(A[0]*b+B[0]*a)-(f-1)*q)]}
