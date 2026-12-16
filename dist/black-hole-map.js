@@ -3,7 +3,7 @@ import {HORIZON,PHOTON_SPHERE,length,mapVectors,shipAt,photonPosition} from './s
 // Positions are simultaneous on a constant Schwarzschild-time slice; the radial
 // compactification q = r/(sqrt(1+r²)+1) is the same display scale as level 1.
 export const MAP_WIDTH=560,MAP_HEIGHT=360,MAP_RADIUS=118,MAP_CENTRES=[140,420],MAP_MIDDLE=173,MAP_AXES=[[0,2],[1,2]];
-export const MAP_VELOCITY_SCALE=48,MAP_NOSE_LENGTH=26,TAU=2*Math.PI;
+export const MAP_VELOCITY_SCALE=48,MAP_NOSE_LENGTH=26,MAP_PULSE_TAIL=.5,TAU=2*Math.PI;
 export const compactRadius=r=>r/(Math.hypot(1,r)+1);
 // Compactified position of x in one projection, in units of the boundary radius.
 export function mapPoint(x,axes){const factor=1/(Math.hypot(1,...x)+1);return [x[axes[0]]*factor,x[axes[1]]*factor]}
@@ -51,12 +51,15 @@ export function drawBlackHoleMap(c,{player,fleet,beams=[],target=null},transluce
    const [x,y]=mapPixel(shipAt(ship,player.t).x,panel);c.fillStyle=outer?'#e9bc79':translucent?'#9dbff5':'#80a6e090';c.fillRect(x-2,y-2,4,4);
   });
   if(target&&!Number.isFinite(target.deathTime)){const [x,y]=mapPixel(shipAt(target,player.t).x,panel);c.strokeStyle='#ffd287';c.lineWidth=2;c.beginPath();c.arc(x,y,7,0,TAU);c.stroke();c.lineWidth=1}
-  // Each live pulse: its recent path and its present position.
-  for(const ray of beams){
-   if(ray.u<.001)continue;const color=ray.owner==='traffic'?'#50ffa5':'#ff6674';c.beginPath();let pen=false,bounces=null;
-   for(const sample of ray.trail??[]){if(length(sample.x)>150||(bounces!==null&&sample.bounces!==bounces)){pen=false;bounces=sample.bounces;continue}bounces=sample.bounces;const [x,y]=mapPixel(sample.x,panel);if(pen)c.lineTo(x,y);else c.moveTo(x,y);pen=true}
-   c.strokeStyle=color+'99';c.lineWidth=1.5;c.stroke();c.lineWidth=1;const [x,y]=mapPixel(photonPosition(ray),panel);c.fillStyle=color;c.fillRect(x-1.5,y-1.5,3,3);
-  }
+  // Every pulse still in flight, as in level 1: a dot where its light is now
+  // and the path behind it. Your own pulses and the newest eight keep the
+  // longer tail; older traffic pulses keep a short one.
+  beams.forEach((ray,index)=>{
+   const traffic=ray.owner==='traffic',color=traffic?'#50ffa5':'#ff6674',since=ray.t-(!traffic||index>=beams.length-8?Math.PI:MAP_PULSE_TAIL),head=mapPixel(photonPosition(ray),panel);let pen=false;c.beginPath();
+   for(const sample of ray.path??[]){if(sample.t<since)continue;const [x,y]=mapPixel(sample.x,panel);if(pen)c.lineTo(x,y);else c.moveTo(x,y);pen=true}
+   if(pen){c.lineTo(head[0],head[1]);c.strokeStyle=color+'99';c.lineWidth=1.5;c.stroke();c.lineWidth=1}
+   c.fillStyle=color;c.fillRect(head[0]-1.5,head[1]-1.5,3,3);
+  });
   c.save();c.fillStyle='#f0b27a';c.font='7px "Arcade",monospace';c.textAlign='center';c.fillText('HORIZON',cx,cy+sphere+13);c.restore();
   const [x,y]=mapPixel(player.x,panel);
   // Both panels project the same 3D vectors. Velocity length is linear in

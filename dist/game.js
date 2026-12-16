@@ -621,7 +621,7 @@ function cachedOrbitPaths(ship){
  const paths=[[140,[0,2]],[420,[1,2]]].map(([cx,axes])=>{const path=new Path2D();for(let j=0;j<samples.length;j+=3){const x=cx+samples[j+axes[0]]*118,y=173-samples[j+axes[1]]*118;if(j)path.lineTo(x,y);else path.moveTo(x,y)}return path});
  orbitPaths.set(ship,{samples,paths});return paths;
 }
-const MAP_VELOCITY_SCALE=48,MAP_NOSE_LENGTH=26;
+const MAP_VELOCITY_SCALE=48,MAP_NOSE_LENGTH=26,MAP_PULSE_TAIL=.5,MAP_PULSE_LINGER=.25;
 function drawMap(c=mctx,translucent=false){
  c.clearRect(0,0,560,360);
  if(translucent){c.fillStyle='#06132399';c.fillRect(0,0,560,360)}
@@ -635,11 +635,16 @@ function drawMap(c=mctx,translucent=false){
   const trail=ship=>{c.strokeStyle=ship.boundaryOrbit?'#e9bc7965':translucent?'#6d90be80':'#45659450';c.stroke(cachedOrbitPaths(ship)[cx===140?0:1])};
   for(let i=0;i<fleet.length;i++){const ship=fleet[i];if(Number.isFinite(ship.deathTime))continue;if(i%7===0||ship.boundaryOrbit)trail(ship);const [x,y]=point(geodesicAt(ship,player.t).X);c.fillStyle=ship.boundaryOrbit?'#e9bc79':translucent?'#9dbff5':'#80a6e090';c.fillRect(x-2,y-2,4,4)}
   const target=missionTarget();if(target){const [x,y]=point(geodesicAt(target,player.t).X);c.strokeStyle='#ffd287';c.lineWidth=2;c.beginPath();c.arc(x,y,7,0,TAU);c.stroke();c.lineWidth=1}
-  for(const beam of beams.slice(-8)){
-   const age=Math.max(0,Math.min(player.t,beam.impact?.time??Infinity)-beam.t),start=Math.max(0,age-Math.PI);c.beginPath();
-   for(let j=0;j<=60;j++){const s=start+(age-start)*j/60,q=beam.Q.map((v,i)=>v*Math.cos(s)+beam.D[i]*Math.sin(s)),x=cx+q[axes[0]+1]/(1+Math.abs(q[0]))*radius,y=cy-q[axes[1]+1]/(1+Math.abs(q[0]))*radius;if(j)c.lineTo(x,y);else c.moveTo(x,y)}
-   c.strokeStyle=beam.owner==='traffic'?'#50ffa599':'#ff667499';c.lineWidth=1.5;c.stroke();c.lineWidth=1;
-  }
+  // Every pulse still in flight is on the map, with a dot where its light is
+  // now. Your own pulses and the newest eight keep a half-crossing tail; older
+  // traffic pulses keep a short one. A spent pulse fades out after its hit.
+  beams.forEach((beam,index)=>{
+   if(beam.impact&&player.t-beam.impact.time>MAP_PULSE_LINGER)return;
+   const long=beam.owner!=='traffic'||index>=beams.length-8,steps=long?60:12,age=Math.max(0,Math.min(player.t,beam.impact?.time??Infinity)-beam.t),start=Math.max(0,age-(long?Math.PI:MAP_PULSE_TAIL));let x,y;c.beginPath();
+   for(let j=0;j<=steps;j++){const s=start+(age-start)*j/steps,q=beam.Q.map((v,i)=>v*Math.cos(s)+beam.D[i]*Math.sin(s));x=cx+q[axes[0]+1]/(1+Math.abs(q[0]))*radius;y=cy-q[axes[1]+1]/(1+Math.abs(q[0]))*radius;if(j)c.lineTo(x,y);else c.moveTo(x,y)}
+   const color=beam.owner==='traffic'?'#50ffa5':'#ff6674';c.strokeStyle=color+'99';c.lineWidth=1.5;c.stroke();c.lineWidth=1;
+   if(!beam.impact){c.fillStyle=color;c.fillRect(x-1.5,y-1.5,3,3)}
+  });
   c.save();c.strokeStyle='#d9e6ff';c.lineWidth=1.5;c.beginPath();c.arc(cx,cy,6,0,TAU);c.arc(cx,cy,3,0,TAU);c.moveTo(cx-10,cy);c.lineTo(cx-6,cy);c.moveTo(cx+6,cy);c.lineTo(cx+10,cy);c.stroke();
   c.fillStyle='#d9e6ff';c.font='7px "Arcade",monospace';c.textAlign='center';c.fillText('AXIOM',cx,cy+19);c.restore();
   if(dockingActive()){c.strokeStyle='#ffb85c';c.setLineDash([2,3]);c.beginPath();c.arc(cx,cy,11,0,TAU);c.stroke();c.setLineDash([])}

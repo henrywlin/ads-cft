@@ -237,13 +237,25 @@ export function imageWindow(table,image,n,axes,{margin=1.3,reach=96}={}){
   if(low===Math.max(0,from-2)&&low>0){k=low-1;relative(i,k+1,far);for(;k>=0&&k>from-2*reach;k--){relative(i,k,near);if(!(approach(i,k,near,far)<bound))break;low=k;const swap=near;near=far;far=swap}}
   return low<=high?[low,high]:null;
  };
+ // A row that passes beside the hull still bounds the rays between it and a
+ // row that touches: those meet the hull somewhere between the two rows'
+ // closest approaches, so the passing row's closest segment joins the span.
+ const beside=(i,from,to)=>{
+  const segments=table.count[i]-1,start=Math.max(0,Math.min(segments-1,from-2)),end=Math.min(segments-1,to+2);let best=Infinity,at=-1;
+  const distance=k=>approach(i,k,relative(i,k,relA),relative(i,k+1,relB));
+  for(let k=start;k<=end;k++){const d=distance(k);if(d<best){best=d;at=k}}
+  if(at<0)return;
+  for(const direction of [-1,1]){if(at!==(direction<0?start:end))continue;for(let k=at+direction,j=0;k>=0&&k<segments&&j<reach;k+=direction,j++){const d=distance(k);if(!(d<best))break;best=d;at=k}}
+  if(at<first)first=at;if(at+1>last)last=at+1;
+ };
  const below=Math.max(low,Math.min(high,Math.floor(image.row))),above=Math.min(high,below+1),clampK=(i,k)=>Math.max(0,Math.min(table.count[i]-2,k));
  let rowLow=below,rowHigh=above;const origin=walk(below,clampK(below,Math.floor(image.k)))??[Math.floor(image.k),Math.floor(image.k)];
  // Keep going past one row that misses: a grazing image touches the hull
  // beside, not on, its nominal ray.
- let span=origin,misses=0;for(let i=below-1;i>=low;i--){rowLow=i;const next=sweep(i,span[0],span[1]);if(next){span=next;misses=0}else if(++misses>(image.grazing?3:1))break}
- span=origin;misses=0;for(let i=above;i<=high;i++){rowHigh=i;const next=sweep(i,span[0],span[1]);if(next){span=next;misses=0}else if(++misses>(image.grazing?3:1))break}
- if(first>last){first=Math.max(0,Math.floor(image.k)-1);last=Math.ceil(image.k)+1}
+ let span=origin,misses=0;for(let i=below-1;i>=low;i--){rowLow=i;const next=sweep(i,span[0],span[1]);if(next){span=next;misses=0}else{beside(i,span[0],span[1]);if(++misses>(image.grazing?3:1))break}}
+ span=origin;misses=0;for(let i=above;i<=high;i++){rowHigh=i;const next=sweep(i,span[0],span[1]);if(next){span=next;misses=0}else{beside(i,span[0],span[1]);if(++misses>(image.grazing?3:1))break}}
+ // The image's own ray crosses the hull at sample image.k, between two rows.
+ first=Math.min(first,Math.max(0,Math.floor(image.k)));last=Math.max(last,Math.floor(image.k)+1);
  if(lever===Infinity)lever=Math.abs(Math.sin(image.phi))*ship.r;
  // How far the ray's point near the ship moves per radian of ray angle: the
  // inverse of the image's magnification along psi.
