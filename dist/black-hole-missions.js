@@ -3,13 +3,13 @@
 // path, the rocket's own radius, speed and proper time), never on images.
 export const SKIM_DEPTH=.6,SKIM_EXIT=1.5,HOVER_BAND=[.45,.65],HOVER_SPEED=.05,HOVER_SECONDS=3,L_SECONDS=30;
 export const blackHoleMissions=[
- {id:'photon-skim',name:'Photon-Sphere Skim',reward:'PHOTON SKIMMER',description:`Dive below ${SKIM_DEPTH.toFixed(2)} L, just outside the photon sphere at 0.48 L, then climb back out past ${SKIM_EXIT.toFixed(2)} L.`,
+ {id:'photon-skim',name:'Photon-Sphere Skim',short:'SKIM',reward:'PHOTON SKIMMER',description:`Dive below ${SKIM_DEPTH.toFixed(2)} L, just outside the photon sphere at 0.48 L, then climb back out past ${SKIM_EXIT.toFixed(2)} L.`,
   advice:'Keep your sideways speed on the way down: it is what carries you back out. Watch RADIAL POSITION and the dashed photon sphere on the map (M). Once you are below 0.60 L, burn along your motion and climb past 1.50 L. Do not brake down there.',
   praise:'A clean pass. You went where light itself can barely turn around, and came back.'},
- {id:'hover',name:'Hover',reward:'HOVER COILS',description:`Hold station against gravity: stay between ${HOVER_BAND[0].toFixed(2)} L and ${HOVER_BAND[1].toFixed(2)} L, slower than ${HOVER_SPEED.toFixed(2)} c, for ${HOVER_SECONDS} ship seconds.`,
+ {id:'hover',name:'Hover',short:'HOVER',reward:'HOVER COILS',description:`Hold station against gravity: stay between ${HOVER_BAND[0].toFixed(2)} L and ${HOVER_BAND[1].toFixed(2)} L, slower than ${HOVER_SPEED.toFixed(2)} c, for ${HOVER_SECONDS} ship seconds.`,
   advice:'To hover, brake. SPACE or BRAKE burns against your motion past a static observer, so holding it holds you still, as long as your throttle beats local gravity. Raise it with U to 1.5 c²/L or more, settle between 0.45 L and 0.65 L, and watch dτ/dt: your clock runs slow down there.',
   praise:'Steady. You held a static frame where gravity pulls harder than your launch throttle. Your clock lost time on the boundary’s while you did.'},
- {id:'einstein-shot',name:'Einstein Shot',reward:'LENS SIGHT',description:'Destroy a traffic ship with your own laser after the pulse has swung more than half a turn around the black hole, without touching the boundary.',
+ {id:'einstein-shot',name:'Einstein Shot',short:'EINSTEIN SHOT',reward:'LENS SIGHT',description:'Destroy a traffic ship with your own laser after the pulse has swung more than half a turn around the black hole, without touching the boundary.',
   advice:'Light bends around the hole. A ship’s LENSED image hugs the edge of the shadow; the gold LENS AIM marker shows where to send a pulse to meet that ship. Click or tap the marker to line up your nose, then fire at once with F or FIRE.',
   praise:'Beautifully bent. Your pulse went the long way around the hole and still found its target. The lens sight is yours to keep.'}
 ];
@@ -41,7 +41,7 @@ export class BlackHoleMission{
  }
  fail(){if(this.status==='active'){this.status='failed';this.result=null}}
  progress(){
-  const name=catalog(this.id).name.toUpperCase();if(this.status==='complete')return `${name} · COMPLETE`;if(this.status==='failed')return `${name} · FAILED`;
+  const name=catalog(this.id).short;if(this.status==='complete')return `${name} · COMPLETE`;if(this.status==='failed')return `${name} · FAILED`;
   if(this.id==='einstein-shot')return `${name} · ${this.lensedHits}/1 LENSED HIT`;
   if(this.id==='photon-skim')return `${name} · ${this.dipped?`CLIMB PAST ${SKIM_EXIT.toFixed(2)} L`:`DIVE BELOW ${SKIM_DEPTH.toFixed(2)} L`} · r ${this.radius.toFixed(2)} L`;
   return `${name} · r ${this.radius.toFixed(2)} L · ${this.speed.toFixed(2)} c · ${Math.min(HOVER_SECONDS,this.settled).toFixed(1)}/${HOVER_SECONDS} s`;

@@ -67,7 +67,7 @@ export function drawBlackHoleMap(c,{player,fleet,beams=[],target=null},transluce
  }
  drawMapRadiusGauge(c,player,translucent);
  c.font=`${translucent?10:8}px "Arcade",monospace`;c.textAlign='center';
- c.fillStyle='#bdffff';c.fillText('CYAN: VELOCITY',100,354);c.fillStyle='#f08bff';c.fillText('PINK: NOSE',280,354);c.fillStyle='#f0b27a';c.fillText('DASHED: PHOTON SPHERE',450,354);c.textAlign='left';
+ c.fillStyle='#bdffff';c.fillText('CYAN: VELOCITY',95,354);c.fillStyle='#f08bff';c.fillText('PINK: NOSE',250,354);c.fillStyle='#f0b27a';c.fillText('DASHED: PHOTON SPHERE',432,354);c.textAlign='left';
 }
 function drawMapRadiusGauge(c,player,translucent){
  const {radius,compact,ticks}=mapRadiusGauge(player.x),left=44,right=516,y=308,at=q=>left+(right-left)*q,x=at(compact);

@@ -196,31 +196,41 @@ export function imageWindow(table,image,n,axes,{margin=1.3,reach=96}={}){
   const dx=n[0]*pc+e[0]*ps-ship.r*rx,dy=n[1]*pc+e[1]*ps-ship.r*ry,dz=n[2]*pc+e[2]*ps-ship.r*rz,radial=squash*(dx*rx+dy*ry+dz*rz);
   out[0]=dx-radial*rx;out[1]=dy-radial*ry;out[2]=dz-radial*rz;return out;
  };
- // Closest approach of segment k..k+1 of row i to the ship's centre.
- const approach=(i,k)=>{
+ // Closest approach of segment k..k+1 to the ship, given both ends' offsets.
+ const approach=(i,k,near,far)=>{
   const o=i*samples;if(table.u[o+k]<1e-9||table.u[o+k+1]<1e-9||table.bounce[o+k]!==table.bounce[o+k+1])return NaN;
-  const q=relative(i,k,relA),z=relative(i,k+1,relB),dx=z[0]-q[0],dy=z[1]-q[1],dz=z[2]-q[2],dd=dx*dx+dy*dy+dz*dz,f=dd>1e-24?Math.max(0,Math.min(1,-(q[0]*dx+q[1]*dy+q[2]*dz)/dd)):0;
-  return Math.hypot(q[0]+f*dx,q[1]+f*dy,q[2]+f*dz);
+  const dx=far[0]-near[0],dy=far[1]-near[1],dz=far[2]-near[2],dd=dx*dx+dy*dy+dz*dz,f=dd>1e-24?Math.max(0,Math.min(1,-(near[0]*dx+near[1]*dy+near[2]*dz)/dd)):0,d=Math.hypot(near[0]+f*dx,near[1]+f*dy,near[2]+f*dz);
+  if(d<bound){if(k<first)first=k;if(k+1>last)last=k+1;for(const m of [k,k+1]){const arm=Math.abs(Math.sin(table.phi[o+m]))/table.u[o+m];if(arm<lever)lever=arm}}
+  return d;
  };
- const scan=(i,centre)=>{
-  const segments=table.count[i]-1,o=i*samples;let best=Infinity,bestK=centre,touched=false;
+ // Walk row i outward from one sample until the ray is clearly leaving the
+ // hull. Returns the span of segments that touch it, or null.
+ const walk=(i,centre)=>{
+  const segments=table.count[i]-1;let low=Infinity,high=-Infinity;
   for(const direction of [1,-1]){
-   let previous=Infinity;
-   for(let j=direction>0?0:1;j<=reach;j++){
-    const k=centre+direction*j;if(k<0||k>=segments)break;
-    const d=approach(i,k);if(d!==d)continue;
-    if(d<best){best=d;bestK=k}
-    if(d<bound){touched=true;if(k<first)first=k;if(k+1>last)last=k+1;for(const m of [k,k+1]){const arm=Math.abs(Math.sin(table.phi[o+m]))/table.u[o+m];if(arm<lever)lever=arm}}
-    else if(d>previous&&d>3*bound)break;
-    previous=d;
+   let previous=Infinity,near=relA,far=relB,k=direction>0?centre:centre-1;if(k<0||k>=segments)continue;
+   relative(i,direction>0?k:k+1,near);
+   for(let j=0;j<reach&&k>=0&&k<segments;j++,k+=direction){
+    relative(i,direction>0?k+1:k,far);const d=approach(i,k,near,far);
+    if(d<bound){if(k<low)low=k;if(k>high)high=k}else if(d>previous&&d>3*bound)break;
+    if(d===d)previous=d;const swap=near;near=far;far=swap;
    }
   }
-  return {touched,bestK};
+  return low<=high?[low,high]:null;
+ };
+ // A neighbouring row touches the hull over nearly the same segments: test
+ // those, and extend only while the ends still touch.
+ const sweep=(i,from,to)=>{
+  const segments=table.count[i]-1;let low=Infinity,high=-Infinity,near=relA,far=relB,k=Math.max(0,from-2);const end=Math.min(segments-1,to+2);if(k>end)return null;
+  relative(i,k,near);
+  for(;k<segments&&(k<=end||high===k-1)&&k<from+2*reach;k++){relative(i,k+1,far);if(approach(i,k,near,far)<bound){if(k<low)low=k;high=k}const swap=near;near=far;far=swap}
+  if(low===Math.max(0,from-2)&&low>0){k=low-1;relative(i,k+1,far);for(;k>=0&&k>from-2*reach;k--){relative(i,k,near);if(!(approach(i,k,near,far)<bound))break;low=k;const swap=near;near=far;far=swap}}
+  return low<=high?[low,high]:null;
  };
  const below=Math.max(low,Math.min(high,Math.floor(image.row))),above=Math.min(high,below+1),clampK=(i,k)=>Math.max(0,Math.min(table.count[i]-2,k));
- let rowLow=below,rowHigh=above,track=scan(below,clampK(below,Math.floor(image.k))).bestK;
- const top=track;for(let i=below-1;i>=low;i--){rowLow=i;const r=scan(i,clampK(i,track));if(!r.touched)break;track=r.bestK}
- track=top;for(let i=above;i<=high;i++){rowHigh=i;const r=scan(i,clampK(i,track));if(!r.touched)break;track=r.bestK}
+ let rowLow=below,rowHigh=above;const origin=walk(below,clampK(below,Math.floor(image.k)))??[Math.floor(image.k),Math.floor(image.k)];
+ let span=origin;for(let i=below-1;i>=low;i--){rowLow=i;const next=sweep(i,span[0],span[1]);if(!next)break;span=next}
+ span=origin;for(let i=above;i<=high;i++){rowHigh=i;const next=sweep(i,span[0],span[1]);if(!next)break;span=next}
  if(first>last){first=Math.max(0,Math.floor(image.k)-1);last=Math.ceil(image.k)+1}
  if(lever===Infinity)lever=Math.abs(Math.sin(image.phi))*ship.r;
  const chi=Math.atan2(dot3(e,axes[1]),dot3(e,axes[0])),ratio=bound/(2*Math.max(1e-9,lever));

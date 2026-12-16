@@ -3,7 +3,7 @@ import {RayTable,findImages,describeRay,imageShift,imageWindow,transverseAxes,hu
 import {hullAtlas} from './hull-atlas.js?v=32';
 import {hullRootsGLSL,hullPaintGLSL,shiftGLSL,displayGLSL,createStarField} from './flight-visuals.js?v=37';
 import {ResolutionController} from './resolution.js?v=32';
-const MAX_IMAGES=64;
+const MAX_IMAGES=96;
 const vertex=`#version 300 es
 in vec2 position;out vec2 uv;void main(){uv=position;gl_Position=vec4(position,0,1);}`;
 // Each pixel finds its ray in the shared planar ray table (black-hole-optics.js)
@@ -112,13 +112,14 @@ export class BlackHoleRenderer{
  // Locate every ship image for this observer, then describe the visible ones
  // for labels and give the shader the rays that can touch each hull.
  locate(p,fleet,table,aspect){
-  const n=unit(p.x),axes=transverseAxes(n),found=findImages(table,p,fleet),data=new Float32Array(2*MAX_IMAGES*4),images=[];let count=0;
+  // Earliest light first, so a full list drops only the faintest late images.
+  const n=unit(p.x),axes=transverseAxes(n),found=findImages(table,p,fleet).sort((a,b)=>a.delay-b.delay),data=new Float32Array(2*MAX_IMAGES*4),images=[];let count=0;
   for(const image of found){
    const ray=describeRay(p,image.psi,image.e,aspect);image.screen=ray.visible?[.5+ray.sx,.5-ray.sy]:null;image.shift=imageShift(p,image,ray);
    const size=hullBound(image.ship),distance=length(plus(image.x,p.x,-1));image.distance=distance;images.push(image);
    // Skip hulls well outside the view; a nearby or strongly lensed hull can
    // still reach into it, so those are kept.
-   const reach=Math.min(.6,.15+2*size/Math.max(.05,distance));
+   const reach=Math.min(.5,.04+3*size/Math.max(.05,image.direct?distance:Math.max(distance,image.delay)));
    if(count>=MAX_IMAGES||(distance>3*size&&image.e&&(!ray.visible||Math.abs(ray.sx)>.5+reach||Math.abs(ray.sy)>.5+reach)))continue;
    const w=imageWindow(table,image,n,axes);data.set([w.rowLow,w.rowHigh,w.chi,w.spread,image.ship.slot,w.first,w.last,0],8*count++);
   }
@@ -128,7 +129,8 @@ export class BlackHoleRenderer{
  }
  draw(p,fleet,{grid=true,quality='auto',active=true}={}){const gl=this.gl;this.poll(active);if(this.fence)return false;gl.useProgram(this.program);const box=this.resize(quality),aspect=box.width/Math.max(1,box.height);gl.viewport(0,0,this.canvas.width,this.canvas.height);
   const visible=fleet.filter(s=>!s.vanished),ships=new Float32Array(3*64*4);visible.forEach(s=>{const i=s.slot;ships.set([s.r,s.phase,s.size,s.kind],i*12);ships.set([...s.A,(s.slot*.61803398875)%1],i*12+4);ships.set([...s.B,0],i*12+8)});gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.shipTexture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,3,64,gl.RGBA,gl.FLOAT,ships);
-  const table=this.table(quality);table.build(length(p.x));gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.rayTexture);
+  // A table built for a radius within 0.02% shifts images by well under a pixel.
+  const table=this.table(quality);table.build(length(p.x),2e-4);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,this.rayTexture);
   if(this.uploaded?.table!==table){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,table.width,table.rows,0,gl.RGBA,gl.FLOAT,table.data);this.uploaded={table,version:table.version}}else if(this.uploaded.version!==table.version){gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,table.width,table.rows,gl.RGBA,gl.FLOAT,table.data);this.uploaded.version=table.version}
   const located=this.locate(p,visible,table,aspect);this.images=located.images;this.frame={t:p.t,width:box.width,height:box.height};
   gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,this.imageTexture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,2,MAX_IMAGES,gl.RGBA,gl.FLOAT,located.data);
